@@ -107,7 +107,7 @@ def run_stream(cfg: PipelineConfig, stream: Stream, dest: Destination, client: A
             # last batch was already flushed without state (unsorted stream): record the cursor now
             dest.checkpoint(cfg.name, stream.name, max_cursor)
 
-    error = None
+    error, status = None, "failed"
     try:
         for recs in pages(client.get, stream.path, params, stream.pagination, stream.records_path):
             for r in recs:
@@ -125,13 +125,13 @@ def run_stream(cfg: PipelineConfig, stream: Stream, dest: Destination, client: A
         if stream.write_mode == "replace" and dest.columns(write_table):
             dest.swap_in(write_table, table)
         status = "success"
-    except Exception as e:  # noqa: BLE001 - logged + re-raised
-        status, error = "failed", repr(e)[:500]
+    except BaseException as e:  # incl. KeyboardInterrupt / SystemExit: still record the failed run
+        error = repr(e)[:500]
         raise
     finally:
         dest.log_run({
             "run_id": run_id, "pipeline": cfg.name, "stream": stream.name, "started_at": started,
-            "finished_at": datetime.now(timezone.utc).isoformat(), "status": status if error is None else "failed",
+            "finished_at": datetime.now(timezone.utc).isoformat(), "status": status,
             "records": stats["records"], "requests": client.stats["requests"], "retries": client.stats["retries"],
             "columns_added": ",".join(stats["columns_added"]), "error": error,
         })
