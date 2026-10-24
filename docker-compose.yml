@@ -1,0 +1,44 @@
+x-ingest: &ingest
+  build: .
+  image: api-ingestion:latest
+  environment:
+    CRM_BASE_URL: http://mock-api:8000
+    CRM_TOKEN: dev-token
+    WAREHOUSE_TYPE: postgres
+    WAREHOUSE_DSN: postgresql://wh:wh@warehouse:5432/wh
+
+services:
+  mock-api:
+    image: api-ingestion:latest
+    build: .
+    entrypoint: ["uvicorn", "mock_api.app:app", "--host", "0.0.0.0", "--port", "8000"]
+    command: []
+    environment:
+      CHAOS_ERROR_RATE: "0.05"
+      CHAOS_429_RATE: "0.05"
+    ports: ["8000:8000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 3s
+      retries: 20
+
+  warehouse:
+    image: postgres:16-alpine
+    environment: { POSTGRES_USER: wh, POSTGRES_PASSWORD: wh, POSTGRES_DB: wh }
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U wh"]
+      interval: 3s
+      retries: 20
+
+  ingest:
+    <<: *ingest
+    depends_on:
+      mock-api: { condition: service_healthy }
+      warehouse: { condition: service_healthy }
+    profiles: ["job"]
+
+  tests:
+    <<: *ingest
+    entrypoint: ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider"]
+    command: []
+    profiles: ["tools"]
