@@ -63,8 +63,10 @@ class Destination(ABC):
         return rows[0][0] if rows else None
 
     def _set_state(self, pipeline: str, stream: str, cursor: str | None):
-        self.execute(f"DELETE FROM {self.fq('_ingest_state')} WHERE pipeline = {self.ph} AND stream = {self.ph}", [pipeline, stream])
-        self.execute(f"INSERT INTO {self.fq('_ingest_state')} VALUES ({self.ph}, {self.ph}, {self.ph}, {self.ph})",
+        # upsert, not delete+insert: DuckDB 1.x rejects re-inserting a key deleted in the same transaction
+        self.execute(f"""INSERT INTO {self.fq('_ingest_state')} VALUES ({self.ph}, {self.ph}, {self.ph}, {self.ph})
+                         ON CONFLICT (pipeline, stream) DO UPDATE SET cursor_value = excluded.cursor_value,
+                                                                       updated_at = excluded.updated_at""",
                      [pipeline, stream, cursor, datetime.now(timezone.utc).isoformat()])
 
     def checkpoint(self, pipeline: str, stream: str, cursor: str | None):
